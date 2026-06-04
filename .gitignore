@@ -1,0 +1,26 @@
+# PowerShell and local runtime noise
+*.log
+*.tmp
+*.bak
+*.old
+*.pid
+*.lock
+
+# Windows metadata
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+System Volume Information/
+
+# Editor folders
+.vscode/
+.idea/
+
+# Local backup runtime folders, if somebody tests inside the repo
+_Media_Retention/
+_Media_Sync_Logs/
+test-source/
+test-dest/
+
+# OS shortcuts generated outside the project do not belong in git
+*.lnk

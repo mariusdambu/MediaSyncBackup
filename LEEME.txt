@@ -1,0 +1,41 @@
+MediaSyncBackup
+===============
+
+Este kit permite mantener y restaurar la copia F:\ -> G:\ con retencion despues de formatear Windows.
+
+Contenido principal:
+- MediaMirrorRetention.ps1: script de copia con retencion de 7 dias.
+- MediaSyncDashboard.ps1: dashboard para lanzar y vigilar la copia.
+- Install-MediaSyncTask.ps1: crea la tarea programada y el acceso directo del dashboard.
+- Install-MediaSyncTask.cmd: lanzador comodo del instalador.
+- Assets\MediaSyncDashboard.ico: icono del dashboard.
+- DriveVisibility\: scripts manuales para ocultar/mostrar G: en el Explorador.
+- README.md: presentacion del proyecto.
+- docs\: manuales, notas tecnicas, restauracion y troubleshooting.
+- LICENSE: licencia MIT.
+
+Como restaurarlo despues de formatear:
+1. Verifica que los discos vuelven a tener las letras F: y G:.
+2. Entra en esta carpeta: F:\Aplicatii\MediaSyncBackup
+3. Ejecuta Install-MediaSyncTask.cmd.
+4. El instalador crea la tarea "Media F to G Mirror With Retention" y el acceso directo "Media Sync Dashboard".
+
+La tarea usa:
+- Origen: F:\
+- Destino: G:\
+- Retencion: 7 dias
+- Logs: G:\_Media_Sync_Logs
+- Retencion: G:\_Media_Retention
+- Motor: powershell.exe oculto, sin ventana visible durante copias grandes.
+- Modo suave: 1 hilo, prioridad BelowNormal, /J, limite de I/O 80M/s para archivos grandes.
+
+Comando manual alternativo:
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install-MediaSyncTask.ps1
+
+Documentacion recomendada:
+- README.md
+- docs\USAGE.md
+- docs\RESTORE_AFTER_FORMAT.md
+- docs\TECHNICAL_NOTES.md
+- docs\TROUBLESHOOTING.md
+- docs\DESIGN_DECISIONS.md
