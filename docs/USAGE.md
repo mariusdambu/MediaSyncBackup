@@ -158,7 +158,7 @@ El proyecto conserva:
 30 días / 60 logs
 ```
 
-## Ocultar o Mostrar G:
+## Ocultar o Mostrar el Disco de Backup
 
 Los scripts auxiliares están en:
 
@@ -166,7 +166,7 @@ Los scripts auxiliares están en:
 DriveVisibility\
 ```
 
-Sirven para ocultar o mostrar `G:` en el Explorador de Windows usando la política `NoDrives`.
+Sirven para ocultar o mostrar el disco de backup en el Explorador de Windows usando la política `NoDrives`.
 
 Importante:
 
