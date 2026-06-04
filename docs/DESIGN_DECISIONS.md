@@ -31,9 +31,9 @@ El proyecto usa Windows PowerShell 5.1 (`powershell.exe`) porque viene incluido 
 
 Esto evita sorpresas después de formatear Windows.
 
-## Por qué ocultar G no es seguridad
+## Por qué ocultar el disco de backup no es seguridad
 
-Los scripts de `DriveVisibility` solo modifican la política `NoDrives` para ocultar `G:` en el Explorador.
+Los scripts de `DriveVisibility` solo modifican la política `NoDrives` para ocultar una letra en el Explorador. Vienen preparados para `G:` porque ese es el destino por defecto.
 
 Esto ayuda contra borrados accidentales por usuarios domésticos, pero no es protección real:
 

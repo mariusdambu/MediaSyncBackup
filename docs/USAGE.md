@@ -13,6 +13,8 @@ Uso previsto:
 - `F:\`: disco principal de medios.
 - `G:\`: disco de backup.
 
+Estas letras son el valor por defecto. Desde el dashboard puedes elegir otras letras sin cambiar el script principal.
+
 El espejo activo vive directamente en `G:\`. Los archivos borrados o versiones antiguas se guardan temporalmente en:
 
 ```text
@@ -42,6 +44,7 @@ Install-MediaSyncTask.ps1
 El dashboard permite:
 
 - lanzar una sincronización manual
+- configurar discos de origen y backup
 - ver el estado de los discos origen y destino
 - ver el último log
 - abrir la carpeta de logs
@@ -60,6 +63,36 @@ Sincronizar ahora
 ```
 
 La copia se ejecuta en un proceso de PowerShell oculto. Puedes cerrar el dashboard y seguir usando el PC. Si lo dejas abierto, refresca cada pocos segundos y muestra si la copia está iniciando, ejecutándose, terminada o con error.
+
+## Configurar Discos
+
+Pulsa:
+
+```text
+Configurar discos
+```
+
+Puedes elegir:
+
+- origen
+- backup/destino
+
+Al guardar, el dashboard crea o actualiza:
+
+```text
+MediaSyncBackup.config.json
+```
+
+Opciones:
+
+- `Guardar dashboard`: la sincronización manual usará esas letras.
+- `Guardar y actualizar tarea`: también actualiza la tarea programada para que la copia automática use esas letras.
+
+Si no existe configuración local, el proyecto usa el diseño por defecto:
+
+```text
+F:\ -> G:\
+```
 
 ## Sincronización Automática
 
@@ -142,10 +175,16 @@ Importante:
 - no cifra ni protege el disco
 - `G:\` puede seguir abriéndose escribiendo la ruta directa
 
+Los scripts se han renombrado para hablar de disco de backup, pero por dentro siguen preparados para `G:`. Si tu backup usa otra letra, lee:
+
+```text
+DriveVisibility\README.md
+```
+
 Uso recomendado desde PowerShell como administrador:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.\HideBackupDriveG.ps1
-.\ShowBackupDriveG.ps1
+.\HideBackupDrive.ps1
+.\ShowBackupDrive.ps1
 ```

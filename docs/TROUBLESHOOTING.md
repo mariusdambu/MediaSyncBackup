@@ -96,15 +96,16 @@ Prueba en Ejecutar o en la barra de dirección:
 G:\
 ```
 
-Para volver a mostrarla:
+Para volver a mostrarla, abre PowerShell como administrador en la carpeta `DriveVisibility` de tu proyecto y ejecuta:
 
 ```powershell
-cd /d F:\Aplicatii\MediaSyncBackup\DriveVisibility
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.\ShowBackupDriveG.ps1
+.\ShowBackupDrive.ps1
 ```
 
 Después cierra sesión o reinicia el Explorador si Windows no refresca la vista.
+
+Nota: los scripts de visibilidad vienen preparados para `G:`. Si tu disco de backup usa otra letra, revisa `DriveVisibility\README.md` antes de ejecutarlos.
 
 ## F o G cambiaron de letra
 

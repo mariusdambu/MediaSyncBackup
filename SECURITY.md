@@ -20,8 +20,8 @@ No protege por sí solo contra:
 ## Recomendaciones
 
 - Mantén otra copia independiente para datos críticos.
-- Revisa periódicamente que `G:\_Media_Sync_Logs` recibe logs nuevos.
-- No ejecutes la copia si las letras `F:` y `G:` no son las esperadas.
+- Revisa periódicamente que la carpeta `_Media_Sync_Logs` del disco de backup recibe logs nuevos.
+- No ejecutes la copia si las letras de origen y destino no son las esperadas.
 - No publiques logs si contienen nombres de carpetas o archivos privados.
 
 ## Reportar problemas

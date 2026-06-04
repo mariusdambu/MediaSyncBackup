@@ -2,6 +2,7 @@ MediaSyncBackup
 ===============
 
 Este kit permite mantener y restaurar la copia F:\ -> G:\ con retencion despues de formatear Windows.
+F:\ -> G:\ es el diseno por defecto, pero el dashboard permite elegir otras letras y guardarlas en MediaSyncBackup.config.json.
 
 Contenido principal:
 - MediaMirrorRetention.ps1: script de copia con retencion de 7 dias.
@@ -9,18 +10,20 @@ Contenido principal:
 - Install-MediaSyncTask.ps1: crea la tarea programada y el acceso directo del dashboard.
 - Install-MediaSyncTask.cmd: lanzador comodo del instalador.
 - Assets\MediaSyncDashboard.ico: icono del dashboard.
-- DriveVisibility\: scripts manuales para ocultar/mostrar G: en el Explorador.
+- DriveVisibility\: scripts manuales para ocultar/mostrar el disco de backup en el Explorador. Vienen preparados para G:.
+- MediaSyncBackup.config.example.json: ejemplo de configuracion local.
 - README.md: presentacion del proyecto.
 - docs\: manuales, notas tecnicas, restauracion y troubleshooting.
 - LICENSE: licencia MIT.
 
 Como restaurarlo despues de formatear:
-1. Verifica que los discos vuelven a tener las letras F: y G:.
-2. Entra en esta carpeta: F:\Aplicatii\MediaSyncBackup
+1. Verifica que los discos vuelven a tener las letras esperadas. Por defecto son F: y G:.
+2. Entra en la carpeta real donde tengas MediaSyncBackup. Por ejemplo: F:\Aplicatii\MediaSyncBackup
 3. Ejecuta Install-MediaSyncTask.cmd.
 4. El instalador crea la tarea "Media F to G Mirror With Retention" y el acceso directo "Media Sync Dashboard".
+5. Si usas otras letras, abre el dashboard, pulsa "Configurar discos" y elige "Guardar y actualizar tarea".
 
-La tarea usa:
+La tarea usa por defecto:
 - Origen: F:\
 - Destino: G:\
 - Retencion: 7 dias
@@ -31,6 +34,8 @@ La tarea usa:
 
 Comando manual alternativo:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install-MediaSyncTask.ps1
+
+La carpeta puede estar en otra ruta. La tarea programada queda apuntando al sitio desde el que ejecutes el instalador.
 
 Documentacion recomendada:
 - README.md

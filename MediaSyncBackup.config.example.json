@@ -1,0 +1,12 @@
+{
+  "SourceRoot": "F:\\",
+  "DestinationRoot": "G:\\",
+  "RetentionDays": 7,
+  "Threads": 1,
+  "IoRate": "80M",
+  "IoMaxSize": "8M",
+  "IoThreshold": "64M",
+  "ProcessPriority": "BelowNormal",
+  "LogRetentionDays": 30,
+  "LogRetentionCount": 60
+}

@@ -64,6 +64,18 @@ $RECYCLE.BIN
 System Volume Information
 ```
 
+## Detección de Cambios
+
+El proyecto detecta cambios usando metadatos:
+
+- tamaño de archivo
+- fecha de modificación UTC
+- tolerancia de 2 segundos, coherente con `/FFT`
+
+No calcula hashes del contenido porque eso haría muy pesada la revisión en discos grandes con terabytes de medios.
+
+Consecuencia práctica: si un archivo cambia de contenido, mantiene exactamente el mismo tamaño y conserva una fecha de modificación casi idéntica, puede no detectarse como cambio. En uso normal con archivos de medios esto no suele ser un problema, pero es importante conocer la limitación.
+
 ## Perfil Robocopy
 
 Opciones actuales por defecto:
@@ -107,6 +119,20 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden
 
 Refresca periódicamente y lee el último log para mostrar si la copia está iniciando, ejecutándose, terminada o con error.
 
+Puede leer y escribir una configuración local:
+
+```text
+MediaSyncBackup.config.json
+```
+
+Ese archivo permite cambiar `SourceRoot` y `DestinationRoot` sin modificar scripts. No debe subirse a Git porque depende de las letras de cada equipo. El ejemplo versionado es:
+
+```text
+MediaSyncBackup.config.example.json
+```
+
+Si no existe configuración local, el dashboard usa los valores por defecto `F:\` y `G:\`.
+
 ## Instalador de Tarea Programada
 
 ```text
@@ -118,3 +144,5 @@ El instalador crea la tarea mediante XML para conservar correctamente el activad
 También crea un acceso directo en el escritorio para el dashboard.
 
 La tarea apunta a la carpeta desde la que se ejecuta el instalador. Esto permite mover o restaurar el kit después de formatear Windows.
+
+Si existe `MediaSyncBackup.config.json`, el instalador usa sus valores salvo que se pasen parámetros explícitos como `-SourceRoot` o `-DestinationRoot`.

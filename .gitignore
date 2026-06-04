@@ -22,5 +22,8 @@ _Media_Sync_Logs/
 test-source/
 test-dest/
 
+# Per-machine dashboard configuration
+MediaSyncBackup.config.json
+
 # OS shortcuts generated outside the project do not belong in git
 *.lnk

@@ -10,12 +10,106 @@ param(
     [string]$ProcessPriority = "BelowNormal",
     [int]$LogRetentionDays = 30,
     [int]$LogRetentionCount = 60,
+    [string]$ConfigPath = "",
     [switch]$NoShortcut
 )
 
 $ErrorActionPreference = "Stop"
 
 $kitRoot = $PSScriptRoot
+if ([string]::IsNullOrWhiteSpace($ConfigPath)) {
+    $ConfigPath = Join-Path $kitRoot "MediaSyncBackup.config.json"
+}
+
+function Normalize-Root {
+    param([string]$Path)
+
+    if ([string]::IsNullOrWhiteSpace($Path)) {
+        throw "La ruta no puede estar vacia."
+    }
+
+    $normalizedInput = $Path.Trim()
+    if ($normalizedInput -match '^[A-Za-z]$') {
+        $normalizedInput = "$($normalizedInput):\"
+    } elseif ($normalizedInput -match '^[A-Za-z]:$') {
+        $normalizedInput = "$normalizedInput\"
+    }
+
+    $fullPath = [System.IO.Path]::GetFullPath($normalizedInput)
+    if (-not $fullPath.EndsWith([System.IO.Path]::DirectorySeparatorChar)) {
+        $fullPath += [System.IO.Path]::DirectorySeparatorChar
+    }
+    return $fullPath
+}
+
+function Get-ConfigValue {
+    param(
+        [object]$Config,
+        [string]$Name
+    )
+
+    if ($null -eq $Config) {
+        return $null
+    }
+
+    $property = $Config.PSObject.Properties[$Name]
+    if ($null -eq $property) {
+        return $null
+    }
+
+    return $property.Value
+}
+
+function Read-MediaSyncConfig {
+    param([string]$Path)
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        return $null
+    }
+
+    $json = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop
+    if ([string]::IsNullOrWhiteSpace($json)) {
+        return $null
+    }
+    return $json | ConvertFrom-Json
+}
+
+$localConfig = Read-MediaSyncConfig -Path $ConfigPath
+if ($null -ne $localConfig) {
+    $configSourceRoot = Get-ConfigValue -Config $localConfig -Name "SourceRoot"
+    if (-not $PSBoundParameters.ContainsKey("SourceRoot") -and -not [string]::IsNullOrWhiteSpace($configSourceRoot)) {
+        $SourceRoot = $configSourceRoot
+    }
+
+    $configDestinationRoot = Get-ConfigValue -Config $localConfig -Name "DestinationRoot"
+    if (-not $PSBoundParameters.ContainsKey("DestinationRoot") -and -not [string]::IsNullOrWhiteSpace($configDestinationRoot)) {
+        $DestinationRoot = $configDestinationRoot
+    }
+
+    foreach ($name in @("RetentionDays", "Threads", "LogRetentionDays", "LogRetentionCount")) {
+        $value = Get-ConfigValue -Config $localConfig -Name $name
+        if (-not $PSBoundParameters.ContainsKey($name) -and $null -ne $value) {
+            Set-Variable -Name $name -Value ([int]$value)
+        }
+    }
+
+    foreach ($name in @("IoRate", "IoMaxSize", "IoThreshold", "ProcessPriority")) {
+        $value = Get-ConfigValue -Config $localConfig -Name $name
+        if (-not $PSBoundParameters.ContainsKey($name) -and $null -ne $value) {
+            Set-Variable -Name $name -Value ([string]$value)
+        }
+    }
+}
+
+$SourceRoot = Normalize-Root $SourceRoot
+$DestinationRoot = Normalize-Root $DestinationRoot
+if (-not $SourceRoot.Equals([System.IO.Path]::GetPathRoot($SourceRoot), [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "El origen debe ser una unidad completa, por ejemplo F:\."
+}
+if (-not $DestinationRoot.Equals([System.IO.Path]::GetPathRoot($DestinationRoot), [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "El destino debe ser una unidad completa, por ejemplo G:\."
+}
+
 $syncScript = Join-Path $kitRoot "MediaMirrorRetention.ps1"
 $dashboardScript = Join-Path $kitRoot "MediaSyncDashboard.ps1"
 $iconPath = Join-Path $kitRoot "Assets\MediaSyncDashboard.ico"

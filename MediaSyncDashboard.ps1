@@ -4,6 +4,7 @@ param(
     [string]$TaskName = "Media F to G Mirror With Retention",
     [string]$SyncScript = (Join-Path $PSScriptRoot "MediaMirrorRetention.ps1"),
     [string]$VisibilityScriptsDir = (Join-Path $PSScriptRoot "DriveVisibility"),
+    [string]$ConfigPath = (Join-Path $PSScriptRoot "MediaSyncBackup.config.json"),
     [int]$RetentionDays = 7,
     [int]$Threads = 1,
     [string]$IoRate = "80M",
@@ -22,7 +23,18 @@ Add-Type -AssemblyName System.Drawing
 function Normalize-Root {
     param([string]$Path)
 
-    $fullPath = [System.IO.Path]::GetFullPath($Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) {
+        throw "La ruta no puede estar vacia."
+    }
+
+    $normalizedInput = $Path.Trim()
+    if ($normalizedInput -match '^[A-Za-z]$') {
+        $normalizedInput = "$($normalizedInput):\"
+    } elseif ($normalizedInput -match '^[A-Za-z]:$') {
+        $normalizedInput = "$normalizedInput\"
+    }
+
+    $fullPath = [System.IO.Path]::GetFullPath($normalizedInput)
     if (-not $fullPath.EndsWith([System.IO.Path]::DirectorySeparatorChar)) {
         $fullPath += [System.IO.Path]::DirectorySeparatorChar
     }
@@ -45,6 +57,128 @@ function Get-PowerShellPath {
         return $windowsPowerShell
     }
     return "powershell.exe"
+}
+
+function Get-ConfigValue {
+    param(
+        [object]$Config,
+        [string]$Name
+    )
+
+    if ($null -eq $Config) {
+        return $null
+    }
+
+    $property = $Config.PSObject.Properties[$Name]
+    if ($null -eq $property) {
+        return $null
+    }
+
+    return $property.Value
+}
+
+function Read-MediaSyncConfig {
+    param([string]$Path)
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        return $null
+    }
+
+    try {
+        $json = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop
+        if ([string]::IsNullOrWhiteSpace($json)) {
+            return $null
+        }
+        return $json | ConvertFrom-Json
+    } catch {
+        throw "No puedo leer la configuracion local '$Path': $($_.Exception.Message)"
+    }
+}
+
+function Save-MediaSyncConfig {
+    param(
+        [string]$Path,
+        [string]$SourceRoot,
+        [string]$DestinationRoot,
+        [int]$RetentionDays,
+        [int]$Threads,
+        [string]$IoRate,
+        [string]$IoMaxSize,
+        [string]$IoThreshold,
+        [string]$ProcessPriority,
+        [int]$LogRetentionDays,
+        [int]$LogRetentionCount
+    )
+
+    $config = [ordered]@{
+        SourceRoot = Normalize-Root $SourceRoot
+        DestinationRoot = Normalize-Root $DestinationRoot
+        RetentionDays = $RetentionDays
+        Threads = $Threads
+        IoRate = $IoRate
+        IoMaxSize = $IoMaxSize
+        IoThreshold = $IoThreshold
+        ProcessPriority = $ProcessPriority
+        LogRetentionDays = $LogRetentionDays
+        LogRetentionCount = $LogRetentionCount
+    }
+
+    $config |
+        ConvertTo-Json |
+        Set-Content -LiteralPath $Path -Encoding UTF8
+}
+
+function Set-SyncRoots {
+    param(
+        [string]$NewSourceRoot,
+        [string]$NewDestinationRoot,
+        [switch]$ValidateExists
+    )
+
+    $normalizedSource = Normalize-Root $NewSourceRoot
+    $normalizedDestination = Normalize-Root $NewDestinationRoot
+
+    if ($normalizedSource.Equals($normalizedDestination, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "El origen y el destino no pueden ser la misma ruta."
+    }
+
+    if ($ValidateExists) {
+        $sourceDriveRoot = [System.IO.Path]::GetPathRoot($normalizedSource)
+        $destinationDriveRoot = [System.IO.Path]::GetPathRoot($normalizedDestination)
+        if (-not $normalizedSource.Equals($sourceDriveRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "El origen debe ser una unidad completa, por ejemplo F:\."
+        }
+        if (-not $normalizedDestination.Equals($destinationDriveRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "El destino debe ser una unidad completa, por ejemplo G:\."
+        }
+
+        if (-not (Test-Path -LiteralPath $normalizedSource -PathType Container)) {
+            throw "No existe el origen: $normalizedSource"
+        }
+        if (-not (Test-Path -LiteralPath $normalizedDestination -PathType Container)) {
+            throw "No existe el destino: $normalizedDestination"
+        }
+
+        $systemRoot = Normalize-Root $env:SystemDrive
+        if ($normalizedDestination.Equals($systemRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "El destino no puede ser el disco del sistema ($systemRoot)."
+        }
+    }
+
+    $script:SourceRoot = $normalizedSource
+    $script:DestinationRoot = $normalizedDestination
+    $script:RetentionRoot = Join-Path $script:DestinationRoot "_Media_Retention"
+    $script:LogRoot = Join-Path $script:DestinationRoot "_Media_Sync_Logs"
+}
+
+function Get-AvailableDriveRoots {
+    $roots = New-Object System.Collections.Generic.List[string]
+    foreach ($drive in [System.IO.DriveInfo]::GetDrives()) {
+        if ($drive.IsReady -and $drive.DriveType -ne [System.IO.DriveType]::CDRom) {
+            $roots.Add($drive.Name)
+        }
+    }
+    return @($roots | Sort-Object)
 }
 
 function Get-DriveLetterMask {
@@ -366,16 +500,19 @@ function Open-AdminVisibilityShell {
     $command = @"
 Set-Location -LiteralPath '$VisibilityScriptsDir'
 Write-Host ''
-Write-Host 'Scripts de visibilidad de G:' -ForegroundColor Cyan
+Write-Host 'Scripts de visibilidad de disco de backup:' -ForegroundColor Cyan
 Write-Host ''
 Write-Host 'Primero ejecuta:' -ForegroundColor Yellow
 Write-Host 'Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass' -ForegroundColor White
 Write-Host ''
-Write-Host 'Para mostrar G:' -ForegroundColor Yellow
-Write-Host '.\ShowBackupDriveG.ps1' -ForegroundColor White
+Write-Host 'Para mostrar disco de backup:' -ForegroundColor Yellow
+Write-Host '.\ShowBackupDrive.ps1' -ForegroundColor White
 Write-Host ''
-Write-Host 'Para ocultar G:' -ForegroundColor Yellow
-Write-Host '.\HideBackupDriveG.ps1' -ForegroundColor White
+Write-Host 'Para ocultar disco de backup:' -ForegroundColor Yellow
+Write-Host '.\HideBackupDrive.ps1' -ForegroundColor White
+Write-Host ''
+Write-Host 'Nota: estos scripts vienen preparados para G:.' -ForegroundColor Yellow
+Write-Host 'Si tu backup usa otra letra, lee DriveVisibility\README.md y edita la mascara NoDrives dentro de los scripts.' -ForegroundColor Yellow
 Write-Host ''
 "@
 
@@ -387,10 +524,48 @@ function Show-Error {
     [System.Windows.Forms.MessageBox]::Show($Message, "Media Sync", "OK", "Error") | Out-Null
 }
 
-$SourceRoot = Normalize-Root $SourceRoot
-$DestinationRoot = Normalize-Root $DestinationRoot
-$RetentionRoot = Join-Path $DestinationRoot "_Media_Retention"
-$LogRoot = Join-Path $DestinationRoot "_Media_Sync_Logs"
+$script:ConfigPath = $ConfigPath
+$localConfig = Read-MediaSyncConfig -Path $script:ConfigPath
+if ($null -ne $localConfig) {
+    $configSourceRoot = Get-ConfigValue -Config $localConfig -Name "SourceRoot"
+    if (-not $PSBoundParameters.ContainsKey("SourceRoot") -and -not [string]::IsNullOrWhiteSpace($configSourceRoot)) {
+        $SourceRoot = $configSourceRoot
+    }
+
+    $configDestinationRoot = Get-ConfigValue -Config $localConfig -Name "DestinationRoot"
+    if (-not $PSBoundParameters.ContainsKey("DestinationRoot") -and -not [string]::IsNullOrWhiteSpace($configDestinationRoot)) {
+        $DestinationRoot = $configDestinationRoot
+    }
+
+    $configRetentionDays = Get-ConfigValue -Config $localConfig -Name "RetentionDays"
+    if (-not $PSBoundParameters.ContainsKey("RetentionDays") -and $null -ne $configRetentionDays) {
+        $RetentionDays = [int]$configRetentionDays
+    }
+
+    $configThreads = Get-ConfigValue -Config $localConfig -Name "Threads"
+    if (-not $PSBoundParameters.ContainsKey("Threads") -and $null -ne $configThreads) {
+        $Threads = [int]$configThreads
+    }
+
+    foreach ($name in @("IoRate", "IoMaxSize", "IoThreshold", "ProcessPriority")) {
+        $value = Get-ConfigValue -Config $localConfig -Name $name
+        if (-not $PSBoundParameters.ContainsKey($name) -and $null -ne $value) {
+            Set-Variable -Name $name -Value ([string]$value)
+        }
+    }
+
+    $configLogRetentionDays = Get-ConfigValue -Config $localConfig -Name "LogRetentionDays"
+    if (-not $PSBoundParameters.ContainsKey("LogRetentionDays") -and $null -ne $configLogRetentionDays) {
+        $LogRetentionDays = [int]$configLogRetentionDays
+    }
+
+    $configLogRetentionCount = Get-ConfigValue -Config $localConfig -Name "LogRetentionCount"
+    if (-not $PSBoundParameters.ContainsKey("LogRetentionCount") -and $null -ne $configLogRetentionCount) {
+        $LogRetentionCount = [int]$configLogRetentionCount
+    }
+}
+
+Set-SyncRoots -NewSourceRoot $SourceRoot -NewDestinationRoot $DestinationRoot
 $script:ManualSyncProcess = $null
 $script:ManualSyncStartedAt = $null
 
@@ -415,28 +590,35 @@ $form.Controls.Add($statusBox)
 
 $lblSource = New-Object System.Windows.Forms.Label
 $lblSource.Location = New-Object System.Drawing.Point(16, 28)
-$lblSource.Size = New-Object System.Drawing.Size(940, 22)
+$lblSource.Size = New-Object System.Drawing.Size(760, 22)
 $statusBox.Controls.Add($lblSource)
 
 $lblDestination = New-Object System.Windows.Forms.Label
 $lblDestination.Location = New-Object System.Drawing.Point(16, 52)
-$lblDestination.Size = New-Object System.Drawing.Size(940, 22)
+$lblDestination.Size = New-Object System.Drawing.Size(760, 22)
 $statusBox.Controls.Add($lblDestination)
 
 $lblTask = New-Object System.Windows.Forms.Label
 $lblTask.Location = New-Object System.Drawing.Point(16, 76)
-$lblTask.Size = New-Object System.Drawing.Size(940, 22)
+$lblTask.Size = New-Object System.Drawing.Size(760, 22)
 $statusBox.Controls.Add($lblTask)
 
 $lblRetention = New-Object System.Windows.Forms.Label
 $lblRetention.Location = New-Object System.Drawing.Point(16, 100)
-$lblRetention.Size = New-Object System.Drawing.Size(940, 22)
+$lblRetention.Size = New-Object System.Drawing.Size(760, 22)
 $statusBox.Controls.Add($lblRetention)
 
 $lblRetentionSize = New-Object System.Windows.Forms.Label
 $lblRetentionSize.Location = New-Object System.Drawing.Point(16, 124)
-$lblRetentionSize.Size = New-Object System.Drawing.Size(940, 22)
+$lblRetentionSize.Size = New-Object System.Drawing.Size(760, 22)
 $statusBox.Controls.Add($lblRetentionSize)
+
+$btnConfigureDrives = New-Object System.Windows.Forms.Button
+$btnConfigureDrives.Text = "Configurar discos"
+$btnConfigureDrives.Location = New-Object System.Drawing.Point(800, 28)
+$btnConfigureDrives.Size = New-Object System.Drawing.Size(160, 32)
+$btnConfigureDrives.Anchor = "Top,Right"
+$statusBox.Controls.Add($btnConfigureDrives)
 
 $buttonsBox = New-Object System.Windows.Forms.GroupBox
 $buttonsBox.Text = "Control"
@@ -600,9 +782,175 @@ function Update-ManualSyncState {
     }
 }
 
+function Update-ScheduledTaskFromCurrentConfig {
+    param([int]$CurrentRetentionDays)
+
+    $installerScript = Join-Path $PSScriptRoot "Install-MediaSyncTask.ps1"
+    if (-not (Test-Path -LiteralPath $installerScript -PathType Leaf)) {
+        throw "No encuentro el instalador de tarea: $installerScript"
+    }
+
+    & $installerScript `
+        -SourceRoot $SourceRoot `
+        -DestinationRoot $DestinationRoot `
+        -TaskName $TaskName `
+        -RetentionDays $CurrentRetentionDays `
+        -Threads $Threads `
+        -IoRate $IoRate `
+        -IoMaxSize $IoMaxSize `
+        -IoThreshold $IoThreshold `
+        -ProcessPriority $ProcessPriority `
+        -LogRetentionDays $LogRetentionDays `
+        -LogRetentionCount $LogRetentionCount `
+        -NoShortcut | Out-Null
+}
+
+function Show-DriveConfigurationDialog {
+    $dialog = New-Object System.Windows.Forms.Form
+    $dialog.Text = "Configurar discos"
+    $dialog.StartPosition = "CenterParent"
+    $dialog.Size = New-Object System.Drawing.Size(560, 310)
+    $dialog.FormBorderStyle = "FixedDialog"
+    $dialog.MaximizeBox = $false
+    $dialog.MinimizeBox = $false
+    $dialog.Font = $fontNormal
+
+    $lblIntro = New-Object System.Windows.Forms.Label
+    $lblIntro.Text = "Elige origen y disco de backup. No se ejecuta ninguna copia al guardar."
+    $lblIntro.Location = New-Object System.Drawing.Point(18, 18)
+    $lblIntro.Size = New-Object System.Drawing.Size(510, 24)
+    $dialog.Controls.Add($lblIntro)
+
+    $lblSourceConfig = New-Object System.Windows.Forms.Label
+    $lblSourceConfig.Text = "Origen:"
+    $lblSourceConfig.Location = New-Object System.Drawing.Point(18, 62)
+    $lblSourceConfig.Size = New-Object System.Drawing.Size(120, 22)
+    $dialog.Controls.Add($lblSourceConfig)
+
+    $cmbSource = New-Object System.Windows.Forms.ComboBox
+    $cmbSource.Location = New-Object System.Drawing.Point(150, 58)
+    $cmbSource.Size = New-Object System.Drawing.Size(380, 24)
+    $cmbSource.DropDownStyle = "DropDown"
+    $dialog.Controls.Add($cmbSource)
+
+    $lblDestinationConfig = New-Object System.Windows.Forms.Label
+    $lblDestinationConfig.Text = "Backup/destino:"
+    $lblDestinationConfig.Location = New-Object System.Drawing.Point(18, 100)
+    $lblDestinationConfig.Size = New-Object System.Drawing.Size(120, 22)
+    $dialog.Controls.Add($lblDestinationConfig)
+
+    $cmbDestination = New-Object System.Windows.Forms.ComboBox
+    $cmbDestination.Location = New-Object System.Drawing.Point(150, 96)
+    $cmbDestination.Size = New-Object System.Drawing.Size(380, 24)
+    $cmbDestination.DropDownStyle = "DropDown"
+    $dialog.Controls.Add($cmbDestination)
+
+    $roots = @(Get-AvailableDriveRoots)
+    foreach ($root in @($SourceRoot, $DestinationRoot)) {
+        if ($roots -notcontains $root) {
+            $roots += $root
+        }
+    }
+    foreach ($root in @($roots | Sort-Object -Unique)) {
+        [void]$cmbSource.Items.Add($root)
+        [void]$cmbDestination.Items.Add($root)
+    }
+
+    $cmbSource.Text = $SourceRoot
+    $cmbDestination.Text = $DestinationRoot
+
+    $lblNote = New-Object System.Windows.Forms.Label
+    $lblNote.Text = "La sincronizacion manual usara estos discos al guardar. La tarea automatica solo cambia si eliges actualizarla."
+    $lblNote.Location = New-Object System.Drawing.Point(18, 140)
+    $lblNote.Size = New-Object System.Drawing.Size(510, 42)
+    $dialog.Controls.Add($lblNote)
+
+    $btnSaveOnly = New-Object System.Windows.Forms.Button
+    $btnSaveOnly.Text = "Guardar dashboard"
+    $btnSaveOnly.Location = New-Object System.Drawing.Point(18, 214)
+    $btnSaveOnly.Size = New-Object System.Drawing.Size(150, 32)
+    $dialog.Controls.Add($btnSaveOnly)
+
+    $btnSaveAndTask = New-Object System.Windows.Forms.Button
+    $btnSaveAndTask.Text = "Guardar y actualizar tarea"
+    $btnSaveAndTask.Location = New-Object System.Drawing.Point(178, 214)
+    $btnSaveAndTask.Size = New-Object System.Drawing.Size(190, 32)
+    $dialog.Controls.Add($btnSaveAndTask)
+
+    $btnCancel = New-Object System.Windows.Forms.Button
+    $btnCancel.Text = "Cancelar"
+    $btnCancel.Location = New-Object System.Drawing.Point(420, 214)
+    $btnCancel.Size = New-Object System.Drawing.Size(110, 32)
+    $btnCancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+    $dialog.CancelButton = $btnCancel
+    $dialog.Controls.Add($btnCancel)
+
+    $saveAction = {
+        param([bool]$UpdateTask)
+
+        try {
+            $days = [int]$txtRetentionDays.Text
+            if ($days -lt 1) {
+                throw "Usa al menos 1 dia de retencion para la sincronizacion normal."
+            }
+
+            $previewSourceRoot = Normalize-Root $cmbSource.Text
+            $previewDestinationRoot = Normalize-Root $cmbDestination.Text
+
+            if ($UpdateTask) {
+                $answer = [System.Windows.Forms.MessageBox]::Show(
+                    "Actualizar la tarea programada con estos discos?`r`n`r`nOrigen: $previewSourceRoot`r`nDestino: $previewDestinationRoot",
+                    "Media Sync",
+                    "YesNo",
+                    "Question"
+                )
+                if ($answer -ne "Yes") { return }
+            }
+
+            Set-SyncRoots -NewSourceRoot $cmbSource.Text -NewDestinationRoot $cmbDestination.Text -ValidateExists
+            $script:RetentionDays = $days
+
+            Save-MediaSyncConfig `
+                -Path $script:ConfigPath `
+                -SourceRoot $SourceRoot `
+                -DestinationRoot $DestinationRoot `
+                -RetentionDays $days `
+                -Threads $Threads `
+                -IoRate $IoRate `
+                -IoMaxSize $IoMaxSize `
+                -IoThreshold $IoThreshold `
+                -ProcessPriority $ProcessPriority `
+                -LogRetentionDays $LogRetentionDays `
+                -LogRetentionCount $LogRetentionCount
+
+            if ($UpdateTask) {
+                Update-ScheduledTaskFromCurrentConfig -CurrentRetentionDays $days
+                $lblRunInfo.Text = "Config guardada y tarea actualizada"
+            } else {
+                $lblRunInfo.Text = "Config guardada para dashboard"
+            }
+
+            Refresh-Dashboard
+            $dialog.DialogResult = [System.Windows.Forms.DialogResult]::OK
+            $dialog.Close()
+        } catch {
+            [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, "Media Sync", "OK", "Error") | Out-Null
+        }
+    }
+
+    $btnSaveOnly.Add_Click({ & $saveAction $false })
+    $btnSaveAndTask.Add_Click({ & $saveAction $true })
+
+    [void]$dialog.ShowDialog($form)
+}
+
 $btnRefresh.Add_Click({
     Refresh-Dashboard
     Update-ManualSyncState
+})
+
+$btnConfigureDrives.Add_Click({
+    Show-DriveConfigurationDialog
 })
 
 $btnRun.Add_Click({
@@ -611,6 +959,8 @@ $btnRun.Add_Click({
             Show-Error "No encuentro el script: $SyncScript"
             return
         }
+
+        Set-SyncRoots -NewSourceRoot $SourceRoot -NewDestinationRoot $DestinationRoot -ValidateExists
 
         $days = [int]$txtRetentionDays.Text
         if ($days -lt 1) {
@@ -746,7 +1096,7 @@ $btnCleanExpired.Add_Click({
 $btnCleanAll.Add_Click({
     try {
         $answer = [System.Windows.Forms.MessageBox]::Show(
-            "Esto borra TODA la retencion ahora mismo.`r`n`r`nNo borra F:\ ni el espejo actual de G:\, solo G:\_Media_Retention.`r`n`r`nContinuar?",
+            "Esto borra TODA la retencion ahora mismo.`r`n`r`nNo borra $SourceRoot ni el espejo actual de $DestinationRoot, solo $RetentionRoot.`r`n`r`nContinuar?",
             "Media Sync",
             "YesNo",
             "Warning"
@@ -754,7 +1104,7 @@ $btnCleanAll.Add_Click({
         if ($answer -ne "Yes") { return }
 
         $answer2 = [System.Windows.Forms.MessageBox]::Show(
-            "Confirmacion final: vaciar G:\_Media_Retention?",
+            "Confirmacion final: vaciar $RetentionRoot?",
             "Media Sync",
             "YesNo",
             "Warning"
